@@ -233,7 +233,7 @@ main{flex:1;padding:1.4rem 0 3rem}
       </div>
       <div class="card">
         <h1>Painel da organização</h1>
-        <p class="sub">Confirmações do evento de 18 de novembro</p>
+        <p class="sub">Confirmações do Encontro de Empresários — 16 de dezembro</p>
         <form id="loginForm" novalidate>
           <div class="field">
             <label for="l-mail">E-mail</label>
@@ -301,6 +301,7 @@ main{flex:1;padding:1.4rem 0 3rem}
             </div>
             <button class="btn btn-ghost btn-sm" id="btnRefresh">Atualizar</button>
             <button class="btn btn-ghost btn-sm" id="btnCsv">Exportar CSV</button>
+            <button class="btn btn-ghost btn-sm" id="btnEdicao" title="Mostrar também as inscrições dos encontros anteriores">Edições anteriores</button>
           </div>
           <div class="list" id="lista"></div>
         </section>
@@ -469,6 +470,18 @@ main{flex:1;padding:1.4rem 0 3rem}
     key: "sb_publishable_3PcXXLW5N-eWFJFFG-2xrw_PqhOV4ro"
   };
 
+  /* ===========================================================
+     EDIÇÃO ATUAL — troque ao virar o mês do evento
+     Todas as edições gravam na mesma lista de inscrições, então o painel
+     mostra só quem se inscreveu a partir da data abaixo (o dia seguinte ao
+     encontro anterior). As inscrições antigas continuam salvas e aparecem
+     no botão "Edições anteriores".
+     =========================================================== */
+  var EDICAO = {
+    nome : "Encontro de Empresários · 16 de dezembro",
+    desde: new Date(2026, 10, 19, 0, 0, 0)   // 19/11/2026 — dia seguinte ao encontro passado
+  };
+
   var $  = function(s,c){ return (c||document).querySelector(s); };
   var $$ = function(s,c){ return Array.prototype.slice.call((c||document).querySelectorAll(s)); };
   var esc = function(v){ return String(v==null?"":v).replace(/[&<>"'`=\/]/g, function(m){
@@ -510,7 +523,18 @@ main{flex:1;padding:1.4rem 0 3rem}
     return renovando;
   }
 
-  var dados = [], usuarios = [], eu = null, filtro = "todos", busca = "";
+  var dados = [], todasEdicoes = [], usuarios = [], eu = null, filtro = "todos", busca = "", verAntigas = false;
+
+  /* Separa a edição atual das anteriores pela data da inscrição */
+  function daEdicao(d){
+    if(verAntigas) return true;
+    if(!d.criado_em) return true;                 // sem data: mostra, para não sumir ninguém
+    var t = new Date(d.criado_em).getTime();
+    return isNaN(t) ? true : t >= EDICAO.desde.getTime();
+  }
+  function aplicarEdicao(){
+    dados = todasEdicoes.filter(daEdicao);
+  }
 
   /* ---------- toast ---------- */
   var toastEl = $("#toast"), tT;
@@ -636,7 +660,7 @@ main{flex:1;padding:1.4rem 0 3rem}
       })
       .then(function(j){
         if(j){
-          dados = j; render();
+          todasEdicoes = j; aplicarEdicao(); render();
           if($("#v-sorteio").classList.contains("on")) renderSorteio();
           $("#sSync").textContent = "atualizado " +
             new Date().toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit",second:"2-digit"});
@@ -652,6 +676,14 @@ main{flex:1;padding:1.4rem 0 3rem}
   $("#btnRefresh").addEventListener("click", function(){
     var b = this; b.disabled = true;
     carregar().then(function(){ b.disabled = false; toast("Lista atualizada."); });
+  });
+
+  $("#btnEdicao").addEventListener("click", function(){
+    verAntigas = !verAntigas;
+    this.textContent = verAntigas ? "Só esta edição" : "Edições anteriores";
+    this.setAttribute("aria-pressed", verAntigas ? "true" : "false");
+    aplicarEdicao(); render();
+    toast(verAntigas ? "Mostrando todas as edições." : "Mostrando só " + EDICAO.nome + ".");
   });
 
   /* ---------- filtros e lista ---------- */
@@ -821,7 +853,14 @@ main{flex:1;padding:1.4rem 0 3rem}
             mostrar("erro", "Código não encontrado", cod, "Confira na lista ou peça o nome da pessoa.");
             return;
           }
-          dados.unshift(achado); render();
+          if(!daEdicao(achado)){
+            // credencial de um encontro anterior: a pessoa precisa se inscrever nesta edição
+            vibrar([60,60,60]);
+            mostrar("erro", "Credencial de outro encontro", achado.nome,
+              "Esse código é de uma edição anterior. Cadastre a pessoa na portaria para liberar a entrada.");
+            return;
+          }
+          todasEdicoes.unshift(achado); aplicarEdicao(); render();
           ultimoCod = "";              // deixa reprocessar agora que existe
           processarCodigo(cod);
         })
